@@ -1,0 +1,88 @@
+-- ===========================================================
+-- Torre de Hanói (3 discos) – Planning as Model Checking
+-- Modelo didático e comentado para nuXmv / NuSMV
+-- Autor: gerado pelo ChatGPT (a pedido do aluno)
+-- Ideia central:
+--   - Estados = posições (pinos) dos discos d1..d3
+--   - Transições = mover exatamente UM disco por passo
+--   - Restrição: nunca colocar disco MAIOR sobre MENOR
+--   - Plano = contraexemplo de CTLSPEC !EF(goal)
+-- Convenção: d1 = MAIOR ... d3 = MENOR
+-- ===========================================================
+
+MODULE main
+
+VAR
+  -- Cada disco está em um dos três pinos
+  d1 : {left, middle, right};   -- MAIOR
+  d2 : {left, middle, right};
+  d3 : {left, middle, right};   -- MENOR
+
+  -- Em cada passo, escolhemos qual disco mover (1..3)
+  move : 1..3;
+
+DEFINE
+  -- "clear_di" = disco di está no TOPO do seu pino
+  --   Intuição: um disco está no topo se NÃO existe disco MENOR que ele no mesmo pino.
+  --   Como d3 é o menor, ele é sempre topo.
+  clear_d1 := (d1 != d2) & (d1 != d3);
+  clear_d2 := (d2 != d3);
+  clear_d3 := TRUE;
+
+  -- Meta: todos na torre da direita
+  goal := (d1 = right) & (d2 = right) & (d3 = right);
+
+INIT
+  -- Estado inicial: todos na esquerda
+  d1 = left & d2 = left & d3 = left
+
+ASSIGN
+  -- Escolha NÃO-determinística de qual disco vamos mover a cada passo
+  -- (o verificador explorará todas as possibilidades)
+  next(move) := {1,2,3};
+
+-- -----------------------------------------------------------
+-- TRANSIÇÕES (um disco por vez, movimento "legal")
+-- Para cada possibilidade de 'move', definimos:
+--   - Somente aquele disco muda de pino (next(di) != di)
+--   - Os demais permanecem (next(dj) = dj)
+--   - O disco a mover precisa estar "clear"
+--   - O destino NÃO pode ser um pino onde exista disco MENOR
+--     (evita colocar maior sobre menor)
+-- -----------------------------------------------------------
+
+TRANS
+  -- Caso mover d1 (MAIOR)
+  (move = 1 ->
+     next(d1) != d1 &                -- d1 muda
+     next(d2) = d2  & next(d3) = d3  -- os outros ficam
+     & clear_d1                      -- só se d1 for topo
+     -- destino de d1 não pode ser o pino onde esteja d2 nem d3 (ambos menores)
+     & next(d1) != d2 & next(d1) != d3
+  )
+  &
+  -- Caso mover d2
+  (move = 2 ->
+     next(d2) != d2 &
+     next(d1) = d1  & next(d3) = d3
+     & clear_d2
+     -- destino de d2 não pode ser o pino onde esteja d3 (menor que d2)
+     & next(d2) != d3
+  )
+  &
+  -- Caso mover d3 (MENOR)
+  (move = 3 ->
+     next(d3) != d3 &
+     next(d1) = d1  & next(d2) = d2
+     & clear_d3      -- sempre TRUE
+     -- d3 é o menor: pode ir para qualquer pino diferente do atual
+  );
+
+-- -----------------------------------------------------------
+-- Especificação CTL
+-- Checamos a NEGAÇÃO da alcançabilidade.
+--  !EF(goal) = "NÃO existe caminho que eventualmente atinja a meta"
+-- Se esta especificação for FALSA, o nuXmv vai exibir um CONTRAEXEMPLO,
+-- que é justamente um CAMINHO ATÉ A META (ou seja, um PLANO).
+-- -----------------------------------------------------------
+CTLSPEC ! EF goal
